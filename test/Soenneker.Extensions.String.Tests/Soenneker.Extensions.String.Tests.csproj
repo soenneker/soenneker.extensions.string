@@ -9,8 +9,8 @@
 
     <ItemGroup>
         <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
-        <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.252" />
-        <PackageReference Include="TUnit" Version="1.88.2" />
+        <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.253" />
+        <PackageReference Include="TUnit" Version="1.88.3" />
     </ItemGroup>
 
     <ItemGroup>
