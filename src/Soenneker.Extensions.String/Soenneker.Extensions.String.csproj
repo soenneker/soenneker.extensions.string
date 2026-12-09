@@ -49,7 +49,7 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.Culture.English.US" Version="11.0.69" />
-        <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Chars" Version="11.0.173" />
+        <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Chars" Version="11.0.174" />
         <PackageReference Include="Soenneker.Utils.Random" Version="11.0.153" />
         <PackageReference Include="Soenneker.Utils.PooledStringBuilders" Version="11.0.49" />
     </ItemGroup>
