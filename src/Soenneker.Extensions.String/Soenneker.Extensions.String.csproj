@@ -51,6 +51,6 @@
         <PackageReference Include="Soenneker.Culture.English.US" Version="11.0.69" />
         <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Chars" Version="11.0.177" />
         <PackageReference Include="Soenneker.Utils.Random" Version="11.0.154" />
-        <PackageReference Include="Soenneker.Utils.PooledStringBuilders" Version="11.0.49" />
+        <PackageReference Include="Soenneker.Utils.PooledStringBuilders" Version="11.0.50" />
     </ItemGroup>
 </Project>
