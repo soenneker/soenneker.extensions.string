@@ -69,9 +69,9 @@ public static partial class StringExtension
         if (input.IsNullOrEmpty())
             return "";
 
-        ReadOnlySpan<char> s = input;
-        if (!char.IsWhiteSpace(s[0]) && !char.IsWhiteSpace(s[^1]) && !s.ContainsAny(_scribanChanges))
-            return input;
+        ReadOnlySpan<char> trimmed = input.AsSpan().Trim();
+        if (!trimmed.ContainsAny(_scribanChanges))
+            return trimmed.Length == input.Length ? input : trimmed.ToString();
 
         return EscapeScribanCore(input);
     }

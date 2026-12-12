@@ -36,12 +36,10 @@ public static partial class StringExtension
         if (len == 1)
             return lc.ToString();
 
-        return string.Create(len, value, static (dst, src) =>
+        return string.Create(len, (value, lc), static (dst, state) =>
         {
-            char c = src[0];
-            dst[0] = c.ToLowerInvariant();
-            src.AsSpan(1)
-               .CopyTo(dst[1..]);
+            dst[0] = state.lc;
+            state.value.AsSpan(1).CopyTo(dst[1..]);
         });
     }
 
@@ -66,12 +64,10 @@ public static partial class StringExtension
         if (len == 1)
             return uc.ToString();
 
-        return string.Create(len, value, static (dst, src) =>
+        return string.Create(len, (value, uc), static (dst, state) =>
         {
-            char c = src[0];
-            dst[0] = c.ToUpperInvariant();
-            src.AsSpan(1)
-               .CopyTo(dst[1..]);
+            dst[0] = state.uc;
+            state.value.AsSpan(1).CopyTo(dst[1..]);
         });
     }
 

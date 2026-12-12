@@ -114,6 +114,9 @@ public static partial class StringExtension
         if (firstNonDigit < 0)
             return value;
 
+        if (s.Length - firstNonDigit >= 128 && !s[(firstNonDigit + 1)..].ContainsAnyExceptInRange('0', '9'))
+            return string.Concat(s[..firstNonDigit], s[(firstNonDigit + 1)..]);
+
         int outLen = firstNonDigit;
         for (int i = firstNonDigit + 1; i < s.Length; i++)
         {
@@ -162,10 +165,18 @@ public static partial class StringExtension
         if (first < 0)
             return value;
 
+        // In printable ASCII, space is the only whitespace character.
+        if (s.Length - first >= 128)
+        {
+            if (s[first] == ' ' && !s[(first + 1)..].ContainsAnyExceptInRange(' ', '~'))
+                return value.RemoveAllChar(' ');
+            if (IndexOfWhiteSpaceFast(s[(first + 1)..]) < 0)
+                return string.Concat(s[..first], s[(first + 1)..]);
+        }
+
         int outLen = first;
         for (int i = first + 1; i < s.Length; i++)
-            if (!s[i]
-                    .IsWhiteSpaceFast())
+            if (!s[i].IsWhiteSpaceFast())
                 outLen++;
 
         if (outLen == 0)
@@ -215,6 +226,10 @@ public static partial class StringExtension
 
         int outLen = s.Length - 1 - s[(first + 1)..].Count(removeChar);
 
+        // Bulk copies pay off when at least 16 characters remain per match on average.
+        if (s.Length - first >= 128 && s.Length - outLen <= (s.Length - first) / 16)
+            return RemoveSparseCharacters(value, first, removeChar, outLen);
+
         if (outLen == 0)
             return string.Empty;
 
@@ -231,6 +246,27 @@ public static partial class StringExtension
                 if (c != rm)
                     dst[w++] = c;
             }
+        });
+    }
+
+    private static string RemoveSparseCharacters(string value, int first, char removeChar, int length)
+    {
+        if (length == value.Length - 1)
+            return string.Concat(value.AsSpan(0, first), value.AsSpan(first + 1));
+
+        return string.Create(length, (value, first, removeChar), static (destination, state) =>
+        {
+            ReadOnlySpan<char> remaining = state.value;
+            int next = state.first;
+            do
+            {
+                remaining[..next].CopyTo(destination);
+                destination = destination[next..];
+                remaining = remaining[(next + 1)..];
+                next = remaining.IndexOf(state.removeChar);
+            } while (next >= 0);
+
+            remaining.CopyTo(destination);
         });
     }
 
@@ -406,12 +442,25 @@ public static partial class StringExtension
         if (strings is null)
             return false;
 
-        // Short-circuit on the first match.
+        if (strings is string[] array)
+            return EqualsAnyCore(value, array, comparison);
+        if (strings.GetType() == typeof(List<string>))
+            return EqualsAnyCore(value, CollectionsMarshal.AsSpan((List<string>)strings), comparison);
+
         foreach (string candidate in strings)
         {
             if (string.Equals(value, candidate, comparison))
                 return true;
         }
+
+        return false;
+    }
+
+    private static bool EqualsAnyCore(string value, ReadOnlySpan<string> candidates, StringComparison comparison)
+    {
+        foreach (string candidate in candidates)
+            if (string.Equals(value, candidate, comparison))
+                return true;
 
         return false;
     }
@@ -516,6 +565,14 @@ public static partial class StringExtension
         if (first < 0)
             return value; // return original ref
 
+        if (s.Length - first >= 128)
+        {
+            if (s[first] == ' ' && !s[(first + 1)..].ContainsAnyExceptInRange(' ', '~'))
+                return value.Replace(' ', '-');
+            if (IndexOfWhiteSpaceFast(s[(first + 1)..]) < 0)
+                return string.Concat(s[..first], "-", s[(first + 1)..]);
+        }
+
         return string.Create(value.Length, (value, first), static (Span<char> dst, (string src, int start) st) =>
         {
             (string src, int start) = st;
@@ -554,16 +611,9 @@ public static partial class StringExtension
         }
 
         int capacity = value.AsSpan().Count(',') + 1;
-        if (capacity > 1024 && capacity > value.Length / 2)
-        {
-            // Long runs of empty fields should not reserve a reference slot per separator.
-            capacity = 0;
-            foreach (Range range in value.AsSpan().Split(','))
-            {
-                if (!value.AsSpan(range).Trim().IsEmpty)
-                    capacity++;
-            }
-        }
+        if (capacity > 1024 && (capacity > value.Length / 2 || value.Contains(",,", StringComparison.Ordinal) ||
+                                value.Contains(", ,", StringComparison.Ordinal) || value.Contains(",\t,", StringComparison.Ordinal)))
+            return SplitSparseFields(value);
 
         var list = new List<string>(capacity);
         ReadOnlySpan<char> remaining = value.AsSpan();
@@ -583,6 +633,47 @@ public static partial class StringExtension
         }
 
         return list;
+    }
+
+    private static List<string> SplitSparseFields(ReadOnlySpan<char> value)
+    {
+        // Count actual fields before allocating the backing array. Skip whole runs
+        // of separators and common padding on both passes.
+        ReadOnlySpan<char> remaining = value;
+        int count = 0;
+        while (TryReadField(ref remaining, out _))
+            count++;
+
+        var fields = new List<string>(count);
+        remaining = value;
+        while (TryReadField(ref remaining, out ReadOnlySpan<char> field))
+            fields.Add(field.ToString());
+
+        return fields;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadField(ref ReadOnlySpan<char> remaining, out ReadOnlySpan<char> field)
+    {
+        while (!remaining.IsEmpty)
+        {
+            if (remaining[0] is ',' or ' ' or '\t')
+            {
+                int start = remaining.IndexOfAnyExcept(',', ' ', '\t');
+                if (start < 0)
+                    break;
+                remaining = remaining[start..];
+            }
+
+            int end = remaining.IndexOf(',');
+            field = (end < 0 ? remaining : remaining[..end]).Trim();
+            remaining = end < 0 ? default : remaining[(end + 1)..];
+            if (!field.IsEmpty)
+                return true;
+        }
+
+        field = default;
+        return false;
     }
 
     /// <summary>
@@ -791,19 +882,7 @@ public static partial class StringExtension
     [Pure]
     public static bool IsWhiteSpace([NotNullWhen(false)] this string? value)
     {
-        ReadOnlySpan<char> span = value.AsSpan();
-
-        for (var i = 0; i < span.Length; i++)
-        {
-            char c = span[i];
-
-            if (!c.IsWhiteSpaceFast())
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return string.IsNullOrWhiteSpace(value);
     }
 
     /// <summary>
@@ -1136,14 +1215,16 @@ public static partial class StringExtension
             return string.Empty;
 
         ReadOnlySpan<char> chars = str;
-        int utf8Len = Encoding.UTF8.GetByteCount(chars);
+        // One UTF-16 code unit needs at most three UTF-8 bytes, including replacement fallback.
+        int capacity = chars.Length <= 64 ? chars.Length * 3 : Encoding.UTF8.GetByteCount(chars);
 
         byte[]? rented = null;
-        Span<byte> utf8 = utf8Len <= 512 ? stackalloc byte[utf8Len] : (rented = ArrayPool<byte>.Shared.Rent(utf8Len));
+        Span<byte> utf8 = capacity <= _largeStackAllocThreshold ? stackalloc byte[capacity] : (rented = ArrayPool<byte>.Shared.Rent(capacity));
+        int utf8Len = capacity;
 
         try
         {
-            Encoding.UTF8.GetBytes(chars, utf8);
+            utf8Len = Encoding.UTF8.GetBytes(chars, utf8);
             return Convert.ToBase64String(utf8[..utf8Len]);
         }
         finally
@@ -1173,8 +1254,16 @@ public static partial class StringExtension
 
         var list = new List<string>(colonCount + 1);
 
-        var start = 0;
-        for (var i = 0; i < s.Length; i++)
+        if (colonCount == 1)
+        {
+            int separator = s.IndexOf(':');
+            list.Add(value[..separator]);
+            list.Add(value[(separator + 1)..]);
+            return list;
+        }
+
+        int start = 0;
+        for (int i = 0; i < s.Length; i++)
         {
             if (s[i] == ':')
             {
@@ -1199,12 +1288,6 @@ public static partial class StringExtension
         if (i < 0)
             return (0..id.Length, 0..id.Length); // no colon
 
-        if (i == 0)
-            return (0..0, 1..id.Length); // ":something" or ":"
-
-        if (i == id.Length - 1)
-            return (0..(id.Length - 1), id.Length..id.Length); // "something:"
-
         return (0..i, (i + 1)..id.Length); // "pk:doc"
     }
 
@@ -1222,15 +1305,9 @@ public static partial class StringExtension
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (string PartitionKey, string DocumentId) ToSplitId(this string id)
     {
-        (Range pr, Range dr) = ToSplitIdRanges(id);
-
-        // No-colon fast path reuses original ref twice
-        if (pr.Start.Value == 0 && pr.End.Value == id.Length && dr.Start.Value == 0 && dr.End.Value == id.Length)
-            return (id, id);
-
-        string pk = pr.End.Value == pr.Start.Value ? string.Empty : id[pr];
-        string doc = dr.End.Value == dr.Start.Value ? string.Empty : id[dr];
-        return (pk, doc);
+        id.ThrowIfNullOrEmpty();
+        int separator = id.LastIndexOf(':');
+        return separator < 0 ? (id, id) : (id[..separator], id[(separator + 1)..]);
     }
 
     /// <summary>
@@ -1329,16 +1406,10 @@ public static partial class StringExtension
         if (len <= 6)
             return new string('*', len);
 
-        int maskLen = Math.Max(0, len - 3);
-        int visLen = Math.Min(13, len - maskLen);
-
-        return string.Create(len, (input, maskLen, visLen), static (dst, st) =>
+        return string.Create(len, input, static (dst, src) =>
         {
-            (string? src, int m, int v) = st;
-            dst[..m]
-                .Fill('*');
-            src.AsSpan(m, v)
-               .CopyTo(dst[m..]);
+            dst[..^3].Fill('*');
+            src.AsSpan(^3..).CopyTo(dst[^3..]);
         });
     }
 
@@ -1390,51 +1461,28 @@ public static partial class StringExtension
     {
         input.ThrowIfNullOrWhiteSpace();
 
-        bool unchanged = true;
-        for (var i = 0; i < input.Length; i++)
-        {
-            char c = input[i];
-            if ((uint)(c - '0') > 9u && (c != '+' || i != 0))
-            {
-                unchanged = false;
-                break;
-            }
-        }
-
-        if (unchanged)
+        if ((input[0] == '+' || char.IsAsciiDigit(input[0])) && !input.AsSpan(1).ContainsAnyExceptInRange('0', '9'))
             return input;
 
-        if (input.Length <= _largeStackAllocThreshold)
-        {
-            Span<char> result = stackalloc char[input.Length];
-            var idx = 0;
-            for (var i = 0; i < input.Length; i++)
-            {
-                char c = input[i];
-                if ((uint)(c - '0') <= 9u || (c == '+' && idx == 0))
-                    result[idx++] = c;
-            }
-
-            return new string(result[..idx]);
-        }
-
-        ArrayPool<char> pool = ArrayPool<char>.Shared;
-        char[] arr = pool.Rent(input.Length);
+        char[]? rented = null;
+        Span<char> result = input.Length <= _largeStackAllocThreshold
+            ? stackalloc char[input.Length]
+            : (rented = ArrayPool<char>.Shared.Rent(input.Length));
         try
         {
-            var idx = 0;
-            for (var i = 0; i < input.Length; i++)
+            int written = 0;
+            foreach (char c in input)
             {
-                char c = input[i];
-                if ((uint)(c - '0') <= 9u || (c == '+' && idx == 0))
-                    arr[idx++] = c;
+                if (char.IsAsciiDigit(c) || (c == '+' && written == 0))
+                    result[written++] = c;
             }
 
-            return new string(arr, 0, idx);
+            return new string(result[..written]);
         }
         finally
         {
-            pool.Return(arr);
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
         }
     }
 
@@ -1483,13 +1531,30 @@ public static partial class StringExtension
     {
         phoneNumber.ThrowIfNullOrWhiteSpace();
 
-        var phoneLength = 0;
-        for (var i = 0; i < phoneNumber.Length; i++)
+        const int shortNumberLimit = 64;
+        if (phoneNumber.Length <= shortNumberLimit)
         {
-            char c = phoneNumber[i];
-            if ((uint)(c - '0') <= 9u || c == '+' && i == 0)
-                phoneLength++;
+            // Reserve room for the scheme, '+', and any signed 32-bit country code.
+            Span<char> buffer = stackalloc char[4 + 12 + shortNumberLimit];
+            prefix.CopyTo(buffer);
+            buffer[prefix.Length] = '+';
+            int position = prefix.Length + 1;
+            if ((uint)countryCode <= 9)
+                buffer[position++] = (char)('0' + countryCode);
+            else
+            {
+                countryCode.TryFormat(buffer[position..], out int written, provider: CultureInfo.InvariantCulture);
+                position += written;
+            }
+
+            position += WritePhoneDigits(phoneNumber, buffer[position..]);
+            return new string(buffer[..position]);
         }
+
+        int phoneLength = phoneNumber[0] == '+' ? 1 : 0;
+        foreach (char c in phoneNumber)
+            if (char.IsAsciiDigit(c))
+                phoneLength++;
 
         Span<char> countryCodeBuffer = stackalloc char[11];
         if (!countryCode.TryFormat(countryCodeBuffer, out int countryCodeLength, provider: CultureInfo.InvariantCulture))
@@ -1505,13 +1570,22 @@ public static partial class StringExtension
             state.countryCode.TryFormat(destination[position..], out int written, provider: CultureInfo.InvariantCulture);
             position += written;
 
-            for (var i = 0; i < state.phoneNumber.Length; i++)
-            {
-                char c = state.phoneNumber[i];
-                if ((uint)(c - '0') <= 9u || c == '+' && i == 0)
-                    destination[position++] = c;
-            }
+            WritePhoneDigits(state.phoneNumber, destination[position..]);
         });
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int WritePhoneDigits(string phoneNumber, Span<char> destination)
+    {
+        int written = 0;
+        if (phoneNumber[0] == '+')
+            destination[written++] = '+';
+
+        foreach (char c in phoneNumber)
+            if (char.IsAsciiDigit(c))
+                destination[written++] = c;
+
+        return written;
     }
 
     /// <summary>
@@ -1663,10 +1737,11 @@ public static partial class StringExtension
             return false;
         }
 
-        if (!span.ContainsAnyExceptInRange('!', '~'))
+        int first = span.IndexOfAnyExceptInRange('!', '~');
+        if (first < 0)
             return true;
 
-        for (int i = 0; i < span.Length; i++)
+        for (int i = first; i < span.Length; i++)
         {
             if (char.IsWhiteSpace(span[i]) || char.IsControl(span[i]))
                 return false;
@@ -1759,11 +1834,10 @@ public static partial class StringExtension
         var start = 0;
         if (s.StartsWith("```".AsSpan()))
         {
-            var i = 3;
-            while (i < s.Length && s[i] != '\n' && s[i] != '\r')
-                i++;
-            if (i < s.Length)
+            int i = s[3..].IndexOfAny('\n', '\r');
+            if (i >= 0)
             {
+                i += 3;
                 if (s[i] == '\r' && i + 1 < s.Length && s[i + 1] == '\n')
                     i++;
                 start = i + 1;
@@ -1783,7 +1857,7 @@ public static partial class StringExtension
         ReadOnlySpan<char> span = s.Slice(start, Math.Max(0, end - start));
 
         // If result equals original input, return original ref
-        if (span.Length == raw.Length && span.SequenceEqual(raw))
+        if (span.Length == raw.Length)
             return input;
 
         return new string(span);

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using AwesomeAssertions;
 
 namespace Soenneker.Extensions.String.Tests;
@@ -74,5 +76,63 @@ public class PerformanceRegressionTests
     public void Base64_retains_mixed_alphabet_and_whitespace_support(string input, string expected)
     {
         input.ToStringFromBase64().Should().Be(expected);
+    }
+
+    [Test]
+    public void Sparse_fields_skip_padding_but_preserve_internal_whitespace()
+    {
+        foreach (string padding in new[] { " ", "\t", "", " ,\t" })
+        {
+            string input = " a b," + string.Concat(Enumerable.Repeat(padding + ",", 15000)) + "\u2003, c\td ,";
+            List<string> fields = input.FromCommaSeparatedToList();
+            fields.Should().Equal("a b", "c\td");
+            fields.Capacity.Should().Be(2);
+        }
+    }
+
+    [Test]
+    public void Long_filters_preserve_unicode_and_remove_adjacent_and_final_matches()
+    {
+        foreach (int length in new[] { 126, 127, 128, 511, 512, 513, 4096 })
+        {
+            string digits = new string('9', length);
+            ("\u0661-" + digits).RemoveNonDigits().Should().Be("\u0661" + digits);
+            ("--" + digits + "-" + digits + "-").RemoveDashes().Should().Be(digits + digits);
+            foreach (string input in new[] { "é " + digits + " ", "a\t" + digits, " " + digits + "\u2003" })
+            {
+                input.RemoveWhiteSpace().Should().Be(string.Concat(input.Where(c => !char.IsWhiteSpace(c))));
+                input.ToDashesFromWhiteSpace().Should().Be(string.Concat(input.Select(c => char.IsWhiteSpace(c) ? '-' : c)));
+            }
+        }
+    }
+
+    [Test]
+    public void Enumerable_equality_distinguishes_null_from_empty_and_respects_comparison()
+    {
+        string[] candidates = [null!, "Hello"];
+        foreach (IEnumerable<string> values in new IEnumerable<string>[] { candidates, candidates.ToList(), candidates.Where(_ => true) })
+        {
+            "".EqualsAny(values).Should().BeFalse();
+            StringExtension.EqualsAny(null!, values).Should().BeTrue();
+            "HELLO".EqualsAny(values, StringComparison.OrdinalIgnoreCase).Should().BeTrue();
+            "HELLO".EqualsAny(values, StringComparison.Ordinal).Should().BeFalse();
+        }
+    }
+
+    [Test]
+    public void Encoders_preserve_output_at_buffer_boundaries()
+    {
+        foreach (int length in new[] { 63, 64, 65, 511, 512, 513 })
+        {
+            string text = new string('\u6f22', length - 1) + '\ud800';
+            text.ToBase64().Should().Be(Convert.ToBase64String(Encoding.UTF8.GetBytes(text)));
+
+            string digits = new string('2', length - 3);
+            string number = "+ (" + digits;
+            number.ToTelFormat(int.MinValue).Should().Be("tel:+-2147483648+" + digits);
+            number.ToSmsFormat(44).Should().Be("sms:+44+" + digits);
+            number.SanitizePhoneNumber().Should().Be("+" + digits);
+            (" + " + digits).SanitizePhoneNumber().Should().Be("+" + digits);
+        }
     }
 }
