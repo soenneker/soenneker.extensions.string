@@ -33,12 +33,25 @@ public static partial class StringExtension
         if (!matches.MoveNext())
             return value;
 
+        ValueMatch first = matches.Current;
+        string? firstReplacement = evaluator(value.AsSpan(first.Index, first.Length));
+        int firstEnd = first.Index + first.Length;
+        if (!matches.MoveNext())
+        {
+            if (value.AsSpan(first.Index, first.Length).SequenceEqual(firstReplacement.AsSpan()))
+                return value;
+
+            return string.Concat(value.AsSpan(0, first.Index), firstReplacement.AsSpan(), value.AsSpan(firstEnd));
+        }
+
         Span<char> initial = stackalloc char[256];
         using var builder = new PooledStringBuilder(initial);
 
         if (regex.RightToLeft)
         {
-            int end = value.Length;
+            CopyMatchTextReversed(value.AsSpan(firstEnd), builder.AppendSpan(value.Length - firstEnd));
+            CopyMatchTextReversed(firstReplacement.AsSpan(), builder.AppendSpan(firstReplacement?.Length ?? 0));
+            int end = first.Index;
             do
             {
                 ValueMatch match = matches.Current;
@@ -57,7 +70,9 @@ public static partial class StringExtension
             });
         }
 
-        int position = 0;
+        builder.Append(value.AsSpan(0, first.Index));
+        builder.Append(firstReplacement);
+        int position = firstEnd;
         do
         {
             ValueMatch match = matches.Current;
