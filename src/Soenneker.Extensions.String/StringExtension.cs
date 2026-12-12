@@ -553,7 +553,19 @@ public static partial class StringExtension
             return item.Length == 0 ? [] : [item];
         }
 
-        var list = new List<string>(value.AsSpan().Count(',') + 1);
+        int capacity = value.AsSpan().Count(',') + 1;
+        if (capacity > 1024 && capacity > value.Length / 2)
+        {
+            // Long runs of empty fields should not reserve a reference slot per separator.
+            capacity = 0;
+            foreach (Range range in value.AsSpan().Split(','))
+            {
+                if (!value.AsSpan(range).Trim().IsEmpty)
+                    capacity++;
+            }
+        }
+
+        var list = new List<string>(capacity);
         ReadOnlySpan<char> remaining = value.AsSpan();
 
         while (true)

@@ -8,6 +8,14 @@ namespace Soenneker.Extensions.String.Tests;
 public class StringExtensionTests
 {
     [Test]
+    public void SparseCommaListReservesOnlyNonEmptyFields()
+    {
+        var fields = (" first ," + new string(',', 30000) + " ,\t, last ").FromCommaSeparatedToList();
+        fields.Should().Equal("first", "last");
+        fields.Capacity.Should().Be(2);
+    }
+
+    [Test]
     [Arguments(null, false)]
     [Arguments("", true)]
     [Arguments(" ", false)]
