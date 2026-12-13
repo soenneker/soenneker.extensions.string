@@ -604,25 +604,30 @@ public static partial class StringExtension
         if (value.IsNullOrEmpty())
             return [];
 
-        if (!value.Contains(','))
+        int firstComma = value.IndexOf(',');
+        if (firstComma < 0)
         {
             string item = value.Trim();
             return item.Length == 0 ? [] : [item];
         }
 
-        int capacity = value.AsSpan().Count(',') + 1;
+        ReadOnlySpan<char> remaining = value;
+        ReadOnlySpan<char> tail = remaining[(firstComma + 1)..];
+        int capacity = tail.Count(',') + 2;
+
+        // Avoid sizing the backing array by separator count when fields are sparse.
+        if (capacity >= 32 && (firstComma == 0 || tail.TrimStart().StartsWith(",")))
+            return SplitSparseFields(value);
+
         if (capacity > 1024 && (capacity > value.Length / 2 || value.Contains(",,", StringComparison.Ordinal) ||
                                 value.Contains(", ,", StringComparison.Ordinal) || value.Contains(",\t,", StringComparison.Ordinal)))
             return SplitSparseFields(value);
 
         var list = new List<string>(capacity);
-        ReadOnlySpan<char> remaining = value.AsSpan();
-
+        int separator = firstComma;
         while (true)
         {
-            int separator = remaining.IndexOf(',');
             ReadOnlySpan<char> item = (separator < 0 ? remaining : remaining[..separator]).Trim();
-
             if (!item.IsEmpty)
                 list.Add(item.ToString());
 
@@ -630,6 +635,7 @@ public static partial class StringExtension
                 break;
 
             remaining = remaining[(separator + 1)..];
+            separator = remaining.IndexOf(',');
         }
 
         return list;
@@ -1262,17 +1268,9 @@ public static partial class StringExtension
             return list;
         }
 
-        int start = 0;
-        for (int i = 0; i < s.Length; i++)
-        {
-            if (s[i] == ':')
-            {
-                list.Add(new string(s.Slice(start, i - start)));
-                start = i + 1;
-            }
-        }
+        foreach (Range range in s.Split(':'))
+            list.Add(s[range].ToString());
 
-        list.Add(new string(s[start..]));
         return list;
     }
 
@@ -1404,7 +1402,15 @@ public static partial class StringExtension
         if (len == 0)
             return "";
         if (len <= 6)
-            return new string('*', len);
+            return len switch
+            {
+                1 => "*",
+                2 => "**",
+                3 => "***",
+                4 => "****",
+                5 => "*****",
+                _ => "******"
+            };
 
         return string.Create(len, input, static (dst, src) =>
         {

@@ -9,6 +9,16 @@ namespace Soenneker.Extensions.String.Tests;
 public class PerformanceRegressionTests
 {
     [Test]
+    public void Padded_fields_and_empty_ids_preserve_their_respective_split_rules()
+    {
+        string input = "one" + string.Concat(Enumerable.Repeat(",  ", 512)) + ", two ";
+        List<string> fields = input.FromCommaSeparatedToList();
+        fields.Should().Equal("one", "two");
+        fields.Capacity.Should().Be(2);
+        ":a::b:".ToIds()!.Should().Equal("", "a", "", "b", "");
+    }
+
+    [Test]
     public void Whitespace_search_matches_every_utf16_character()
     {
         for (int i = 0; i <= char.MaxValue; i++)
