@@ -5,7 +5,7 @@ namespace Soenneker.Extensions.String.Tests.Benchmarks;
 [MemoryDiagnoser]
 public class IsNullOrWhiteSpaceBenchmark
 {
-    private string _value = string.Empty;
+    private string _value;
 
     [GlobalSetup]
     public void Setup()
