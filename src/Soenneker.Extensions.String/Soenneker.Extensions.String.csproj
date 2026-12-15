@@ -49,9 +49,9 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Culture.English.US" Version="11.0.69" />
+        <PackageReference Include="Soenneker.Culture.English.US" Version="11.0.70" />
         <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Chars" Version="11.0.181" />
-        <PackageReference Include="Soenneker.Utils.Random" Version="11.0.155" />
+        <PackageReference Include="Soenneker.Utils.Random" Version="11.0.156" />
         <PackageReference Include="Soenneker.Utils.PooledStringBuilders" Version="11.0.53" />
     </ItemGroup>
 </Project>
