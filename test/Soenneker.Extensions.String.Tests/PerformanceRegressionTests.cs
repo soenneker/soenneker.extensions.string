@@ -9,6 +9,16 @@ namespace Soenneker.Extensions.String.Tests;
 public class PerformanceRegressionTests
 {
     [Test]
+    public void Unix_line_breaks_preserve_lone_carriage_returns_in_long_text()
+    {
+        string prefix = new string('x', 512);
+        string unix = prefix + "\n";
+        unix.ToUnixLineBreaks().Should().BeSameAs(unix);
+        (prefix + "\r\n").ToUnixLineBreaks().Should().Be(unix);
+        (prefix + "\r\r\nx\r\n\r").ToUnixLineBreaks().Should().Be(prefix + "\r\nx\n\r");
+    }
+
+    [Test]
     public void Padded_fields_and_empty_ids_preserve_their_respective_split_rules()
     {
         string input = "one" + string.Concat(Enumerable.Repeat(",  ", 512)) + ", two ";

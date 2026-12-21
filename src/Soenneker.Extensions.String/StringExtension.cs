@@ -754,9 +754,6 @@ public static partial class StringExtension
     [Pure]
     public static string ToUnixLineBreaks(this string value)
     {
-        if (value.Length > 256)
-            return value.Replace("\r\n", "\n", StringComparison.Ordinal);
-
         int first = value.IndexOf('\r');
         if (first < 0)
             return value;
@@ -764,7 +761,7 @@ public static partial class StringExtension
         if (first + 1 < value.Length && value[first + 1] == '\n' && !value.AsSpan(first + 2).Contains('\r'))
             return value.Remove(first, 1);
 
-        return value.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return value.Replace("\r\n", "\n");
     }
 
     /// <summary>
