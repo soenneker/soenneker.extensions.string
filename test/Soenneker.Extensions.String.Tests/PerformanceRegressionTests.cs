@@ -9,6 +9,24 @@ namespace Soenneker.Extensions.String.Tests;
 public class PerformanceRegressionTests
 {
     [Test]
+    public void Ids_preserve_empty_fields_repetitions_and_non_ascii_digits()
+    {
+        ":test:test:rest::0:9:\u0661:".ToIds()!.Should().Equal("", "test", "test", "rest", "", "0", "9", "\u0661", "");
+        "test:test".ToIds()!.Should().Equal("test", "test");
+    }
+
+    [Test]
+    public void Comma_fields_preserve_order_and_trim_before_comparing()
+    {
+        const string input = "test, \u3000test, rest,0,9,\u0661";
+        List<string> dense = input.FromCommaSeparatedToList();
+        dense.Should().Equal("test", "test", "rest", "0", "9", "\u0661");
+        List<string> sparse = (input + new string(',', 256)).FromCommaSeparatedToList();
+        sparse.Should().Equal(dense);
+        sparse.Capacity.Should().Be(dense.Count);
+    }
+
+    [Test]
     public void Unix_line_breaks_preserve_lone_carriage_returns_in_long_text()
     {
         string prefix = new string('x', 512);

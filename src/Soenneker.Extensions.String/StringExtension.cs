@@ -629,7 +629,7 @@ public static partial class StringExtension
         int capacity = tail.Count(',') + 2;
 
         // Avoid sizing the backing array by separator count when fields are sparse.
-        if (capacity >= 32 && (firstComma == 0 || tail.TrimStart().StartsWith(",")))
+        if (capacity >= 32 && (firstComma == 0 || capacity > (value.Length >> 1) + 1 || tail.TrimStart().StartsWith(",")))
             return SplitSparseFields(value);
 
         if (capacity > 1024 && (capacity > value.Length / 2 || value.Contains(",,", StringComparison.Ordinal) ||
@@ -637,12 +637,16 @@ public static partial class StringExtension
             return SplitSparseFields(value);
 
         var list = new List<string>(capacity);
+        string previous = string.Empty;
         int separator = firstComma;
         while (true)
         {
             ReadOnlySpan<char> item = (separator < 0 ? remaining : remaining[..separator]).Trim();
             if (!item.IsEmpty)
-                list.Add(item.ToString());
+            {
+                previous = MaterializeField(item, previous);
+                list.Add(previous);
+            }
 
             if (separator < 0)
                 break;
@@ -664,9 +668,13 @@ public static partial class StringExtension
             count++;
 
         var fields = new List<string>(count);
+        string previous = string.Empty;
         remaining = value;
         while (TryReadField(ref remaining, out ReadOnlySpan<char> field))
-            fields.Add(field.ToString());
+        {
+            previous = MaterializeField(field, previous);
+            fields.Add(previous);
+        }
 
         return fields;
     }
@@ -693,6 +701,23 @@ public static partial class StringExtension
 
         field = default;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string MaterializeField(ReadOnlySpan<char> field, string previous)
+    {
+        if (field.IsEmpty)
+            return string.Empty;
+
+        // Reuse the runtime's cached decimal strings for individual ASCII digits.
+        if (field.Length == 1 && char.IsAsciiDigit(field[0]))
+            return ((uint)(field[0] - '0')).ToString(CultureInfo.InvariantCulture);
+
+        // A differing suffix rules out repeated fields without rescanning a shared prefix.
+        if (field.Length == previous.Length && field[^1] == previous[^1] && field.SequenceEqual(previous))
+            return previous;
+
+        return field.ToString();
     }
 
     /// <summary>
@@ -1274,23 +1299,33 @@ public static partial class StringExtension
             return null;
 
         ReadOnlySpan<char> s = value.AsSpan();
-        int colonCount = s.Count(':');
-        if (colonCount == 0)
+        int separator = s.IndexOf(':');
+        if (separator < 0)
             return [value];
 
-        var list = new List<string>(colonCount + 1);
-
-        if (colonCount == 1)
+        ReadOnlySpan<char> remaining = s[(separator + 1)..];
+        int partCount = remaining.Count(':') + 2;
+        if (partCount == 2)
         {
-            int separator = s.IndexOf(':');
-            list.Add(value[..separator]);
-            list.Add(value[(separator + 1)..]);
-            return list;
+            string first = value[..separator];
+            string second = remaining.Length == separator && remaining.SequenceEqual(first) ? first : value[(separator + 1)..];
+            return [first, second];
         }
 
-        foreach (Range range in s.Split(':'))
-            list.Add(s[range].ToString());
+        var list = new List<string>(partCount);
+        CollectionsMarshal.SetCount(list, partCount);
+        Span<string> parts = CollectionsMarshal.AsSpan(list);
+        string previous = MaterializeField(s[..separator], string.Empty);
+        parts[0] = previous;
+        for (int i = 1; i < partCount - 1; i++)
+        {
+            separator = remaining.IndexOf(':');
+            previous = MaterializeField(remaining[..separator], previous);
+            parts[i] = previous;
+            remaining = remaining[(separator + 1)..];
+        }
 
+        parts[^1] = MaterializeField(remaining, previous);
         return list;
     }
 
