@@ -339,10 +339,15 @@ public static partial class StringExtension
     [Pure]
     public static bool ContainsAny(this string value, IList<string> values, StringComparison comparison = StringComparison.Ordinal)
     {
-        if (values is null || values.Count == 0)
+        if (values is null)
             return false;
+        if (values is string[] array)
+            return ContainsAnyCore(value, array, comparison);
+        if (values.GetType() == typeof(List<string>))
+            return ContainsAnyCore(value, CollectionsMarshal.AsSpan((List<string>)values), comparison);
 
-        for (var i = 0; i < values.Count; i++)
+        int count = values.Count;
+        for (var i = 0; i < count; i++)
         {
             string needle = values[i];
 
@@ -350,6 +355,14 @@ public static partial class StringExtension
                 return true;
         }
 
+        return false;
+    }
+
+    private static bool ContainsAnyCore(string value, ReadOnlySpan<string> candidates, StringComparison comparison)
+    {
+        foreach (string candidate in candidates)
+            if (candidate.HasContent() && value.IndexOf(candidate, comparison) >= 0)
+                return true;
         return false;
     }
 
